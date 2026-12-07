@@ -45,17 +45,15 @@ while IFS='|' read -r id tier type paths busy desc; do
 
   if declare -F "mc_size_$fn" >/dev/null; then
     kb="$("mc_size_$fn")"
-  elif [ "$paths" != "-" ]; then
-    IFS=';' read -r -a plist <<<"$paths"
-    for rel in "${plist[@]}"; do
-      abs="$(mc_abs "$rel")"
+  else
+    while IFS= read -r abs; do
       [ -e "$abs" ] || continue
       if ! ls "$abs" >/dev/null 2>&1; then
         unreadable=1
         continue
       fi
       kb=$((kb + $(mc_du_kb "$abs")))
-    done
+    done < <(mc_expand_paths "$paths")
   fi
 
   if declare -F "mc_note_$fn" >/dev/null; then
@@ -64,8 +62,8 @@ while IFS='|' read -r id tier type paths busy desc; do
   if [ "$unreadable" -eq 1 ]; then
     note="cannot be measured without Full Disk Access${note:+; $note}"
   fi
-  if [ "$type" != "info" ] && mc_busy "$busy"; then
-    note="${busy#f:} is running; quit it before cleaning${note:+; $note}"
+  if [ "$type" != "info" ] && [ "$kb" -gt 0 ] && mc_busy "$busy"; then
+    note="$(mc_busy_name "$busy") is running; quit it before cleaning${note:+; $note}"
   fi
 
   if [ "$SHOW_ALL" -eq 0 ] && [ "$kb" -eq 0 ] && [ -z "$note" ]; then

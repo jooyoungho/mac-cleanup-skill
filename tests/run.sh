@@ -132,6 +132,58 @@ ln -s "$WORK/elsewhere/Xcode" "$WORK/home2/Library/Developer/Xcode"
 HOME="$WORK/home2" "$S/clean.sh" --apply xcode-derived-data >/dev/null 2>&1
 check "symlinked parent folder is not followed" test -f "$WORK/elsewhere/Xcode/DerivedData/x"
 
+# ---- allowlist table -------------------------------------------------------
+malformed="$(bash -c '. "$1/lib.sh"; mc_targets' _ "$S" | awk -F'|' 'NF != 6 || $2 !~ /^(safe|review|manual)$/ || $3 !~ /^(dir|cmd|info)$/')"
+check "every target line has six well-formed columns" test -z "$malformed"
+dupes="$(bash -c '. "$1/lib.sh"; mc_targets' _ "$S" | cut -d'|' -f1 | sort | uniq -d)"
+check "target ids are unique" test -z "$dupes"
+
+# ---- app data folders: only the cache folders inside them go ----------------
+AS="$HOME/Library/Application Support"
+fill "$AS/Slack/Cache/Cache_Data/blob"
+fill "$AS/Slack/Code Cache/js/blob"
+fill "$AS/Slack/logs/app.log"
+fill "$AS/Slack/storage/root-state.json"
+fill "$AS/Slack/Cookies"
+fill "$AS/Notion/Partitions/notion/Cache/blob"
+fill "$AS/Notion/Partitions/notion/IndexedDB/data"
+fill "$AS/Notion/notion.db"
+fill "$AS/Google/Chrome/Default/Code Cache/js/blob"
+fill "$AS/Google/Chrome/Default/History"
+fill "$AS/Google/Chrome/Default/Extensions/abc/Cache/keep-me-two-levels-down"
+fill "$HOME/Library/Caches/Google/Chrome/Default/Cache/blob"
+
+out="$("$S/clean.sh" --force slack-cache notion-cache chrome-cache 2>&1)"
+check "app cache dry run keeps files" test -f "$AS/Slack/Cache/Cache_Data/blob"
+check_not "app cache dry run never mentions app data" contains "$out" "storage"
+
+"$S/clean.sh" --apply --force slack-cache notion-cache chrome-cache >/dev/null 2>&1
+check_not "app cache: Cache is emptied" test -e "$AS/Slack/Cache/Cache_Data"
+check_not "app cache: Code Cache is emptied" test -e "$AS/Slack/Code Cache/js"
+check_not "app cache: logs are emptied" test -e "$AS/Slack/logs/app.log"
+check "app cache: app state is kept" test -f "$AS/Slack/storage/root-state.json"
+check "app cache: cookies are kept" test -f "$AS/Slack/Cookies"
+check_not "app cache: partition cache is emptied" test -e "$AS/Notion/Partitions/notion/Cache/blob"
+check "app cache: partition data is kept" test -f "$AS/Notion/Partitions/notion/IndexedDB/data"
+check "app cache: app database is kept" test -f "$AS/Notion/notion.db"
+check_not "browser profile code cache is emptied" test -e "$AS/Google/Chrome/Default/Code Cache/js"
+check "browser history is kept" test -f "$AS/Google/Chrome/Default/History"
+check "folders deeper than a profile are not searched" test -f "$AS/Google/Chrome/Default/Extensions/abc/Cache/keep-me-two-levels-down"
+check_not "browser cache in ~/Library/Caches is emptied" test -e "$HOME/Library/Caches/Google/Chrome/Default"
+
+# ---- poetry keeps virtualenvs in its cache folder ---------------------------
+fill "$HOME/Library/Caches/pypoetry/artifacts/a.whl"
+fill "$HOME/Library/Caches/pypoetry/virtualenvs/proj-py3.12/bin/python"
+"$S/clean.sh" --apply poetry-cache >/dev/null 2>&1
+check_not "poetry-cache removes downloads" test -e "$HOME/Library/Caches/pypoetry/artifacts/a.whl"
+check "poetry-cache keeps virtualenvs" test -f "$HOME/Library/Caches/pypoetry/virtualenvs/proj-py3.12/bin/python"
+check_not "cache:pypoetry is rejected" "$S/clean.sh" --apply cache:pypoetry
+check "virtualenvs survive cache:pypoetry" test -f "$HOME/Library/Caches/pypoetry/virtualenvs/proj-py3.12/bin/python"
+
+fill "$HOME/.ollama/models/blobs/sha256-abc"
+"$S/clean.sh" --apply ai-models runtime-versions >/dev/null 2>&1
+check "AI models are manual-only" test -f "$HOME/.ollama/models/blobs/sha256-abc"
+
 check_not "HOME=/ is refused" env HOME=/ "$S/clean.sh" --all-safe
 check_not "relative HOME is refused" env HOME=home "$S/clean.sh" --all-safe
 
@@ -151,7 +203,19 @@ dd if=/dev/zero of="$HOME/code/not-a-project/node_modules/pkg/blob" bs=1048576 c
 dd if=/dev/zero of="$HOME/Downloads/installer.dmg" bs=1048576 count=3 2>/dev/null
 dd if=/dev/zero of="$HOME/Documents/huge.bin" bs=1048576 count=6 2>/dev/null
 
-out="$("$S/suggest.sh" --min-size 5 --days 90 2>&1)"
+dd if=/dev/urandom of="$HOME/Documents/video.mov" bs=1048576 count=3 2>/dev/null
+cp "$HOME/Documents/video.mov" "$HOME/Downloads/video copy.mov"
+ln "$HOME/Documents/video.mov" "$HOME/Documents/video-hardlink.mov"
+dd if=/dev/urandom of="$HOME/Documents/other.mov" bs=1048576 count=3 2>/dev/null
+mkdir -p "$HOME/.tool"
+cp "$HOME/Documents/other.mov" "$HOME/.tool/other.mov"
+
+out="$("$S/suggest.sh" --min-size 5 --dup-min-size 2 --days 90 2>&1)"
+dups="$(printf '%s\n' "$out" | sed -n '/^== Duplicate files/,/^== Installers/p')"
+check "suggest finds duplicate files" contains "$dups" "Downloads/video copy.mov"
+check_not "suggest does not count a hard link as a duplicate" contains "$dups" "video-hardlink.mov"
+check_not "suggest ignores same-size files with different content" contains "$dups" "Documents/other.mov"
+check_not "suggest ignores duplicates inside hidden tool folders" contains "$dups" ".tool/other.mov"
 check "suggest finds a large file" contains "$out" "Documents/huge.bin"
 check "suggest finds an installer" contains "$out" "Downloads/installer.dmg"
 # The "(can be rebuilt" note only appears in the stale build folder section;

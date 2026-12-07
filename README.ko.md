@@ -8,16 +8,22 @@
 
 ## 기능
 
-- **스캔**: 개발 도구와 앱 캐시의 크기를 잽니다. Xcode DerivedData, 시뮬레이터 데이터, npm, pnpm, Yarn, Bun, pip, uv, Homebrew, CocoaPods, Gradle, Cargo, Go, 브라우저 캐시, 오래된 로그, 휴지통.
+- **스캔**: 알려진 위치 약 60곳의 크기를 잽니다.
+  - Xcode DerivedData, 기기 지원 파일, 시뮬레이터, SwiftPM, CocoaPods
+  - npm, pnpm, Yarn, Bun, Deno, pip, uv, Poetry, Go, Cargo, Gradle, Maven, Homebrew
+  - Chrome, Edge, Brave, Arc, Firefox 캐시
+  - VS Code, Cursor, Slack, Discord, Notion, Figma 등 Electron 앱의 캐시 폴더
+  - Playwright, Cypress, Puppeteer 브라우저, Adobe 미디어 캐시, 오래된 로그, 휴지통
+  - 보고만 하는 항목: 로컬 AI 모델(Ollama, Hugging Face, LM Studio), 구버전 언어 런타임, Docker, 아이폰 백업
 - **3단계 분류**: 무엇에 동의하는지 알 수 있도록 모든 항목을 등급으로 나눕니다.
 
   | 등급 | 의미 | 예시 |
   | --- | --- | --- |
   | safe | 자동으로 다시 만들어집니다. 다음 빌드나 다운로드가 느려질 뿐입니다. | DerivedData, npm 캐시 |
   | review | 용량은 확보되지만 잃는 것이 있습니다. 하나씩 확인합니다. | Xcode 아카이브, 시뮬레이터 앱 데이터 |
-  | manual | 보고만 합니다. 방법을 안내할 뿐 스크립트가 지우지 않습니다. | 아이폰 백업, Docker 볼륨 |
+  | manual | 보고만 합니다. 방법을 안내할 뿐 스크립트가 지우지 않습니다. | AI 모델, 아이폰 백업, Docker 볼륨 |
 
-- **안 쓰는 파일 추천**: 대용량 파일, 설치 파일, 오래된 다운로드, 몇 달째 손대지 않은 프로젝트의 `node_modules` 같은 빌드 폴더, 반년 넘게 열지 않은 앱.
+- **안 쓰는 파일 추천**: 대용량 파일, 중복 파일, 설치 파일, 화면 기록, 오래된 다운로드, 몇 달째 손대지 않은 프로젝트의 `node_modules` 같은 빌드 폴더, 반년 넘게 열지 않은 앱.
 - **내 파일은 휴지통으로**: 사용자 파일은 삭제하지 않고 휴지통으로 옮기므로 언제든 되돌릴 수 있습니다.
 
 ## 안전장치
@@ -28,7 +34,8 @@
 - **허용 목록만**: `clean.sh`는 고정된 표에 있는 대상 이름만 받고, 경로는 받지 않습니다.
 - **sudo 없음**: root로는 실행을 거부하고, 홈 폴더 밖으로 나가지 않습니다.
 - **심볼릭 링크를 따라가지 않음**: 캐시 폴더가 링크이거나 링크를 거쳐야 닿는 경우 건너뜁니다.
-- **애플 시스템 캐시는 제외**: Application Support, Containers, 키체인, 메일, 메시지, 사진도 건드리지 않습니다.
+- **애플 시스템 캐시는 제외**: Containers, 키체인, 메일, 메시지, 사진도 건드리지 않습니다.
+- **앱 데이터는 건드리지 않음**: 앱 폴더 안에서는 이름이 정해진 캐시 폴더(`Cache`, `Code Cache`, `GPUCache` 등)만 비우고, 설정·로그인·데이터베이스는 그대로 둡니다.
 - **실행 중인 앱 보호**: 앱이 열려 있으면 그 앱의 캐시는 건너뜁니다.
 - **테스트 포함**: `tests/run.sh`가 임시 홈 디렉터리에서 모든 안전장치를 검증합니다.
 
@@ -62,7 +69,7 @@ cd skills/mac-cleanup/scripts
 ./clean.sh --apply xcode-derived-data npm-cache
 ./clean.sh --apply cache:com.spotify.client # 특정 앱의 캐시 폴더 하나
 
-./suggest.sh                                # 크고 오래되고 안 쓰는 파일 추천 (읽기 전용)
+./suggest.sh                                # 크고 중복되고 오래된 파일 추천 (읽기 전용)
 ./suggest.sh --min-size 200 --days 180
 ./trash.sh --apply ~/Projects/old-app/node_modules
 ```

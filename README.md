@@ -8,16 +8,22 @@ Ask your coding agent "my Mac is full, help me free some space" and it will scan
 
 ## What it does
 
-- **Scans** developer and app caches and sizes them: Xcode DerivedData, simulator data, npm, pnpm, Yarn, Bun, pip, uv, Homebrew, CocoaPods, Gradle, Cargo, Go, browser caches, old logs, the Trash.
+- **Scans** about 60 known locations and sizes them:
+  - Xcode DerivedData, device support, simulators, SwiftPM, CocoaPods
+  - npm, pnpm, Yarn, Bun, Deno, pip, uv, Poetry, Go, Cargo, Gradle, Maven, Homebrew
+  - Chrome, Edge, Brave, Arc and Firefox caches
+  - Cache folders of VS Code, Cursor, Slack, Discord, Notion, Figma and other Electron apps
+  - Playwright, Cypress and Puppeteer browsers, Adobe media cache, old logs, the Trash
+  - Reported only: local AI models (Ollama, Hugging Face, LM Studio), old language versions, Docker, iPhone backups
 - **Sorts everything into three tiers** so you know what you are agreeing to:
 
   | Tier | Meaning | Example |
   | --- | --- | --- |
   | safe | Rebuilds itself. Costs only a slower next build or download. | DerivedData, npm cache |
   | review | Frees space but loses something. Confirmed one by one. | Xcode archives, simulator app data |
-  | manual | Reported only. You get the steps; the scripts never delete it. | iPhone backups, Docker volumes |
+  | manual | Reported only. You get the steps; the scripts never delete it. | AI models, iPhone backups, Docker volumes |
 
-- **Suggests files you may not need**: large files, installers, old downloads, `node_modules` and other build folders in projects untouched for months, apps you have not opened in half a year.
+- **Suggests files you may not need**: large files, duplicate files, installers, screen recordings, old downloads, `node_modules` and other build folders in projects untouched for months, apps you have not opened in half a year.
 - **Moves your own files to the Trash** instead of deleting them, so anything can be put back.
 
 ## Safety
@@ -28,7 +34,8 @@ The scripts are written so that a mistake by the agent, or by you, cannot reach 
 - **Allowlist only.** `clean.sh` takes target names from a fixed table, never a path.
 - **No sudo, no root.** The scripts refuse to run as root and stay inside your home folder.
 - **Symlinks are never followed.** A cache folder that is a symlink, or reached through one, is skipped.
-- **Apple's own caches are off limits**, along with Application Support, Containers, Keychains, Mail, Messages and Photos.
+- **Apple's own caches are off limits**, along with Containers, Keychains, Mail, Messages and Photos.
+- **App data is never touched.** Inside an app's folder only cache folders with known names (`Cache`, `Code Cache`, `GPUCache`, ...) are emptied, never settings, logins or databases.
 - **Running apps are respected.** A cache is skipped while its app is open.
 - **Tested.** `tests/run.sh` checks every guard against a throwaway home directory.
 
@@ -62,7 +69,7 @@ cd skills/mac-cleanup/scripts
 ./clean.sh --apply xcode-derived-data npm-cache
 ./clean.sh --apply cache:com.spotify.client # one app's cache folder
 
-./suggest.sh                                # large, old and unused files (read-only)
+./suggest.sh                                # large, duplicate, old and unused files (read-only)
 ./suggest.sh --min-size 200 --days 180
 ./trash.sh --apply ~/Projects/old-app/node_modules
 ```

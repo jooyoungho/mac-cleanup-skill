@@ -1,11 +1,12 @@
 #!/bin/bash
 # mac-cleanup suggest: read-only list of files you may no longer need. Deletes nothing.
 #
-# usage: suggest.sh [--min-size MB] [--days N] [--app-days N] [--root DIR]
-#   --min-size MB   smallest "large file" to report (default 500)
-#   --days N        "old" means untouched for N days (default 90)
-#   --app-days N    apps not opened for N days (default 180)
-#   --root DIR      where to look for large files and stale projects (default ~)
+# usage: suggest.sh [--min-size MB] [--dup-min-size MB] [--days N] [--app-days N] [--root DIR]
+#   --min-size MB       smallest "large file" to report (default 500)
+#   --dup-min-size MB   smallest file checked for duplicates (default 50)
+#   --days N            "old" means untouched for N days (default 90)
+#   --app-days N        apps not opened for N days (default 180)
+#   --root DIR          where to look for large files, duplicates and stale projects (default ~)
 #
 # Everything here is a suggestion based on dates and sizes. Review each item
 # before removing it, and remove with trash.sh so it can be put back.
@@ -16,6 +17,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib.sh"
 
 MIN_MB=500
+DUP_MB=50
 DAYS=90
 APP_DAYS=180
 ROOT=""
@@ -31,6 +33,11 @@ while [ $# -gt 0 ]; do
     --min-size)
       need_number "$1" "${2:-}"
       MIN_MB="$2"
+      shift
+      ;;
+    --dup-min-size)
+      need_number "$1" "${2:-}"
+      DUP_MB="$2"
       shift
       ;;
     --days)
@@ -49,7 +56,7 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     -h | --help)
-      sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *) mc_die "unknown option: $1 (try --help)" ;;
@@ -95,17 +102,67 @@ age_days() { # <epoch>
   echo $(((NOW - $1) / 86400))
 }
 
-# ---- 1. large files --------------------------------------------------------
-section "Large files (${MIN_MB}M or more, outside ~/Library)"
+[ "$MIN_MB" -ge 1 ] || MIN_MB=1
+[ "$DUP_MB" -ge 1 ] || DUP_MB=1
+
+# One walk of the disk feeds both the large-file and the duplicate sections.
+# Each line: allocated KB, size in bytes, inode, path. Files that occupy far less
+# than their size (iCloud placeholders, sparse images) are dropped, so nothing
+# here triggers a download and nothing is counted that would not free space.
+BIG_LIST="$(mktemp "${TMPDIR:-/tmp}/mac-cleanup.XXXXXX")" || mc_die "cannot create a temporary file"
+trap 'rm -f "$BIG_LIST"' EXIT
+
+if [ "$MIN_MB" -lt "$DUP_MB" ]; then WALK_MB="$MIN_MB"; else WALK_MB="$DUP_MB"; fi
 find "$ROOT" -xdev \
   \( -path "$HOME_REAL/Library" -o -path "$HOME_REAL/.Trash" \
   -o -name '*.photoslibrary' -o -name '*.musiclibrary' -o -name '*.tvlibrary' -o -name '*.app' \) -prune \
-  -o -type f -size +"$((MIN_MB - 1))"M -print0 2>/dev/null |
-  xargs -0 du -k 2>/dev/null |
-  awk -F'\t' -v min="$((MIN_MB * 1024))" '$1 >= min' |
+  -o -type f -size +"$((WALK_MB - 1))"M -print0 2>/dev/null |
+  xargs -0 stat -f '%b%t%z%t%i%t%N' 2>/dev/null |
+  awk -F'\t' -v OFS='\t' '$1 * 512 >= $2 / 2 { print int($1 / 2), $2, $3, $4 }' >"$BIG_LIST"
+
+# ---- 1. large files --------------------------------------------------------
+section "Large files (${MIN_MB}M or more, outside ~/Library)"
+awk -F'\t' -v OFS='\t' -v min="$((MIN_MB * 1024))" '$1 >= min { print $1, $4 }' "$BIG_LIST" |
   sort -t "$TAB" -k1,1nr | head -n 25 | print_rows
 
-# ---- 2. installers ---------------------------------------------------------
+# ---- 2. duplicate files ----------------------------------------------------
+# Same size first (cheap), then the same content hash. Hard links are one file
+# and are not reported. Each group keeps one copy; the rest is the saving.
+# Hidden folders in the home directory are left out: tools keep identical files
+# there on purpose, and they are not the user's to tidy.
+section "Duplicate files (${DUP_MB}M or more each)"
+awk -F'\t' -v OFS='\t' -v min="$((DUP_MB * 1024))" -v hidden="$HOME_REAL/." '
+  index($4, hidden) == 1 { next }
+  $1 >= min && !(($2, $3) in seen) { seen[$2, $3] = 1; n[$2]++; line[$2, n[$2]] = $1 OFS $4 }
+  END { for (s in n) if (n[s] > 1) for (i = 1; i <= n[s]; i++) print s, line[s, i] }
+' "$BIG_LIST" |
+  while IFS="$TAB" read -r bytes kb path; do
+    hash="$(md5 -q "$path" 2>/dev/null)" || continue
+    [ -n "$hash" ] || continue
+    printf '%s\t%s\t%s\t%s\n' "$bytes" "$hash" "$kb" "$path"
+  done |
+  awk -F'\t' -v OFS='\t' '
+    { k = $1 FS $2; c[k]++; kb[k] = $3; p[k, c[k]] = $4 }
+    END { for (k in c) if (c[k] > 1) { printf "%d", kb[k] * (c[k] - 1); for (i = 1; i <= c[k]; i++) printf "\t%s", p[k, i]; printf "\n" } }
+  ' | sort -t "$TAB" -k1,1nr | head -n 15 | {
+  any=0
+  while IFS= read -r row; do
+    any=1
+    saving="${row%%"$TAB"*}"
+    rest="${row#*"$TAB"}"
+    printf '%8s  could be freed by keeping one of these identical files:\n' "$(mc_human "$saving")"
+    printf '%s\n' "$rest" | tr '\t' '\n' | while IFS= read -r f; do
+      printf '            %s\n' "$(mc_tilde "$f")"
+    done
+  done
+  if [ "$any" -eq 1 ]; then
+    echo "  (a copy made in Finder can share its storage with the original, so the real saving may be smaller)"
+  else
+    echo "  (none)"
+  fi
+}
+
+# ---- 3. installers ---------------------------------------------------------
 section "Installers and disk images in Downloads and Desktop"
 for d in "$HOME_REAL/Downloads" "$HOME_REAL/Desktop"; do
   [ -d "$d" ] || continue
@@ -114,7 +171,38 @@ for d in "$HOME_REAL/Downloads" "$HOME_REAL/Desktop"; do
     -print0 2>/dev/null
 done | xargs -0 du -k 2>/dev/null | sort -t "$TAB" -k1,1nr | head -n 25 | print_rows
 
-# ---- 3. old downloads ------------------------------------------------------
+# ---- 4. screenshots and screen recordings ----------------------------------
+# Spotlight marks captures whatever the system language is; the file names
+# cover Macs where Spotlight is off (English names only).
+section "Screenshots and screen recordings (5M or more)"
+{
+  mdfind -onlyin "$HOME_REAL" 'kMDItemIsScreenCapture == 1' 2>/dev/null
+  for d in Desktop Documents Downloads Movies Pictures; do
+    [ -d "$HOME_REAL/$d" ] || continue
+    find "$HOME_REAL/$d" -maxdepth 2 -type f \
+      \( -name 'Screen Recording*' -o -name 'Screenshot*' -o -name 'Screen Shot*' \) -print 2>/dev/null
+  done
+} | sort -u | grep -v "^$HOME_REAL/Library/" | tr '\n' '\0' | xargs -0 du -k 2>/dev/null |
+  awk -F'\t' '$1 >= 5120' | sort -t "$TAB" -k1,1nr | {
+  shown=0
+  count=0
+  total=0
+  while IFS="$TAB" read -r kb path; do
+    count=$((count + 1))
+    total=$((total + kb))
+    if [ "$shown" -lt 15 ]; then
+      printf '%8s  %s\n' "$(mc_human "$kb")" "$(mc_tilde "$path")"
+      shown=$((shown + 1))
+    fi
+  done
+  if [ "$count" -eq 0 ]; then
+    echo "  (none)"
+  else
+    echo "  ($count file(s), $(mc_human "$total") in total)"
+  fi
+}
+
+# ---- 5. old downloads ------------------------------------------------------
 section "Downloads not opened or changed for ${DAYS}+ days (10M or more)"
 if [ -d "$HOME_REAL/Downloads" ]; then
   find "$HOME_REAL/Downloads" -mindepth 1 -maxdepth 1 ! -name '.*' -mtime +"$DAYS" -print0 2>/dev/null |
@@ -131,7 +219,7 @@ else
   echo "  (none)"
 fi
 
-# ---- 4. stale project build folders ----------------------------------------
+# ---- 6. stale project build folders ----------------------------------------
 # A build folder is only listed when (a) the file that proves what it is sits
 # next to it, and (b) nothing in the project changed for DAYS days.
 
@@ -187,7 +275,21 @@ find "$ROOT" -xdev \
     printf '%s\t%s\t%s\n' "$kb" "$d" "can be rebuilt or reinstalled"
   done | sort -t "$TAB" -k1,1nr | head -n 30 | print_rows
 
-# ---- 5. unused apps --------------------------------------------------------
+# ---- 7. hidden tool folders ------------------------------------------------
+# Not candidates for deletion as a whole: these belong to developer tools and
+# hold settings and history as well as caches. Shown so the user knows where
+# the space went and can use the tool's own cleanup.
+section "Hidden folders in the home directory (200M or more)"
+for d in "$HOME_REAL"/.[!.]*; do
+  [ -d "$d" ] || continue
+  [ -L "$d" ] && continue
+  [ "$(basename "$d")" = ".Trash" ] && continue
+  kb="$(mc_du_kb "$d")"
+  [ "$kb" -ge 204800 ] || continue
+  printf '%s\t%s\t%s\n' "$kb" "$d" "tool data; clean it with the tool itself, not by deleting the folder"
+done | sort -t "$TAB" -k1,1nr | head -n 15 | print_rows
+
+# ---- 8. unused apps --------------------------------------------------------
 section "Apps not opened for ${APP_DAYS}+ days"
 unknown=0
 app_rows=""

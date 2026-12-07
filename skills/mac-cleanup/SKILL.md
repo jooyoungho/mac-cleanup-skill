@@ -1,6 +1,6 @@
 ---
 name: mac-cleanup
-description: Safely free up disk space on macOS. Scans caches, Xcode and simulator data, package-manager caches, the Trash, and finds large, old or unused files, then cleans only what the user approves, always with a dry run first. Use when the user says their Mac is full or low on storage, asks to clear caches, DerivedData, simulators or node_modules, or wants to know what is safe to delete. Also triggers on Korean requests such as 맥 용량 확보, 디스크 정리, 저장 공간 부족, 캐시 삭제, 시뮬레이터 정리.
+description: Safely free up disk space on macOS. Scans caches, Xcode and simulator data, package-manager caches, browser and desktop-app caches, local AI models, the Trash, and finds large, duplicate, old or unused files, then cleans only what the user approves, always with a dry run first. Use when the user says their Mac is full or low on storage, asks to clear caches, DerivedData, simulators or node_modules, or wants to know what is safe to delete. Also triggers on Korean requests such as 맥 용량 확보, 디스크 정리, 저장 공간 부족, 캐시 삭제, 시뮬레이터 정리.
 ---
 
 # mac-cleanup
@@ -12,7 +12,7 @@ The scripts live in `scripts/` next to this file. Run them by absolute path. The
 | Script | What it does | Changes anything? |
 | --- | --- | --- |
 | `scripts/scan.sh` | Sizes every known cleanup target, grouped by tier | No |
-| `scripts/suggest.sh` | Lists large files, old downloads, installers, stale build folders, unused apps | No |
+| `scripts/suggest.sh` | Lists large files, duplicates, installers, screen recordings, old downloads, stale build folders, unused apps | No |
 | `scripts/clean.sh` | Empties allowlisted cache folders | Only with `--apply` |
 | `scripts/trash.sh` | Moves a file or folder to the Trash (recoverable) | Only with `--apply` |
 
@@ -43,7 +43,7 @@ Show the result to the user as a short table in their language, largest first, g
 
 - **safe**: caches that rebuild themselves. The only cost is a slower next build, install or page load.
 - **review**: frees space but loses something (Trash contents, old Xcode archives, simulator app data, another app's cache). Ask about each one separately.
-- **manual**: reported only. The scripts never delete these. Give the user the command or steps from [references/targets.md](references/targets.md) and let them decide.
+- **manual**: reported only. The scripts never delete these. Give the user the command or steps from [references/targets.md](references/targets.md) and let them decide. This tier is often where the most space is: local AI models, old language versions, Docker.
 
 A note in square brackets matters. "X is running; quit it before cleaning" means `clean.sh` will skip that target until the app is closed. "cannot be measured without Full Disk Access" means the terminal lacks permission; offer the Finder route instead (for the Trash: right-click the Trash icon, Empty Trash).
 
@@ -66,13 +66,15 @@ scripts/clean.sh --apply <same targets>           # delete, after the user appro
 
 When the caches are not enough, or the user asks what else they could remove, run `scripts/suggest.sh`. It can take a minute on a large home folder, and macOS may ask the user to allow the terminal to read Desktop, Documents or Downloads.
 
-It reports large files, installers, old downloads, build folders in projects nobody has touched for 90 days, and apps not opened for 180 days. Useful options: `--min-size 200` (MB), `--days 180`, `--root ~/Projects`.
+It reports large files, duplicate files, installers, screenshots and screen recordings, old downloads, build folders in projects nobody has touched for 90 days, the biggest hidden tool folders, and apps not opened for 180 days. Useful options: `--min-size 200` (MB), `--dup-min-size 20`, `--days 180`, `--root ~/Projects`.
 
 These are guesses from sizes and dates. Present them as candidates, not as junk:
 
 - Group them by kind and lead with the biggest wins.
 - Never recommend removing something only because it is large or old. Say what it appears to be and let the user judge. If you cannot tell what a file is, say that.
 - Build and dependency folders (`node_modules`, `.venv`, `target`, `Pods`, `build`) are the safest picks: they come back with one install or build command. Name that command.
+- For duplicates, ask which copy to keep; never choose for the user. Copies made in Finder can share storage with the original, so say that the saving is an upper bound.
+- The hidden-folder list is there to explain where space went. Never trash one of those folders. Point to the matching `clean.sh` target or the tool's own cleanup command instead.
 - For apps, tell the user to uninstall the app themselves (drag it to the Trash, or use the vendor's uninstaller). Do not trash application bundles for them.
 - Large files inside hidden tool folders (for example `~/.ollama` or `~/.cache/huggingface`) should be removed with that tool's own command, not by hand.
 
@@ -94,9 +96,9 @@ Finish with: free space before and after (from the `clean.sh` output), what was 
 `clean.sh` and `trash.sh` enforce these, and you should not look for a way around them:
 
 - Anything outside the user's home folder, and anything that needs sudo.
-- `~/Library` apart from the allowlisted caches: no Application Support, Containers, Group Containers, Preferences, Keychains, Mail, Messages or Photos data.
+- `~/Library` apart from the allowlisted caches: no Containers, Group Containers, Preferences, Keychains, Mail, Messages or Photos data. Inside `Application Support`, only the named cache folders of the listed apps (`Cache`, `Code Cache`, `GPUCache` and the like), never an app's settings, logins or databases.
 - Apple's own caches (`com.apple.*`) and system temp folders under `/private/var`.
 - Symlinks: a cache folder that is a symlink, or reached through one, is skipped rather than followed.
-- iPhone backups, Docker data, simulator runtimes, Android images and Time Machine snapshots: report and explain only.
+- AI models, language versions, iPhone backups, Docker data, simulator runtimes, Android images and Time Machine snapshots: report and explain only.
 
 For the full target list, what each one costs, and the manual commands, read [references/targets.md](references/targets.md).

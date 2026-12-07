@@ -54,6 +54,13 @@ fi
 TOTAL_KB=0
 FAILED=0
 
+# A target that expands to many folders (an app with several cache folders) is
+# reported as one summary line: clean_dir adds to these instead of printing.
+AGG=0
+AGG_KB=0
+AGG_N=0
+AGG_KEPT=0
+
 if [ "$APPLY" -eq 1 ]; then VERB="cleaned"; else VERB="would clean"; fi
 
 report() { # <verb> <kb> <id> <detail>
@@ -66,7 +73,7 @@ skip() { # <id> <reason>
 
 # clean_dir <id> <abs dir>: empty one directory after re-checking it.
 clean_dir() {
-  local id="$1" abs="$2" kb after
+  local id="$1" abs="$2" kb after kept=0
   if [ ! -e "$abs" ] && [ ! -L "$abs" ]; then
     return 0
   fi
@@ -88,14 +95,19 @@ clean_dir() {
     kb=$((kb - after))
     [ "$kb" -ge 0 ] || kb=0
     if [ -n "$(ls -A "$abs" 2>/dev/null)" ]; then
-      report "$VERB" "$kb" "$id" "$(mc_tilde "$abs") (some items are in use or protected and were kept)"
-    else
-      report "$VERB" "$kb" "$id" "$(mc_tilde "$abs")"
+      kept=1
     fi
+  fi
+  TOTAL_KB=$((TOTAL_KB + kb))
+  if [ "$AGG" -eq 1 ]; then
+    AGG_KB=$((AGG_KB + kb))
+    AGG_N=$((AGG_N + 1))
+    AGG_KEPT=$((AGG_KEPT + kept))
+  elif [ "$kept" -eq 1 ]; then
+    report "$VERB" "$kb" "$id" "$(mc_tilde "$abs") (some items are in use or protected and were kept)"
   else
     report "$VERB" "$kb" "$id" "$(mc_tilde "$abs")"
   fi
-  TOTAL_KB=$((TOTAL_KB + kb))
 }
 
 # ---- handlers for type "cmd" ----------------------------------------------
@@ -141,6 +153,33 @@ mc_clean_pnpm_store() {
   else
     printf '%-12s %8s  %-22s %s\n' "$VERB" "?" "pnpm-store" \
       "pnpm store prune (store is $(mc_human "$before"); only unreferenced packages go)"
+  fi
+}
+
+mc_clean_go_mod_cache() {
+  local dir before after kb
+  if ! command -v go >/dev/null 2>&1; then
+    skip "go-mod-cache" "go is not installed"
+    return 0
+  fi
+  dir="$(go env GOMODCACHE 2>/dev/null)"
+  dir="${dir:-$HOME_REAL/go/pkg/mod}"
+  before="$(mc_du_kb "$dir")"
+  [ "$before" -gt 0 ] || return 0
+  if [ "$APPLY" -eq 1 ]; then
+    # Module files are read-only on disk, so go has to remove them itself.
+    if go clean -modcache >/dev/null 2>&1; then
+      after="$(mc_du_kb "$dir")"
+      kb=$((before - after))
+      [ "$kb" -ge 0 ] || kb=0
+      report "$VERB" "$kb" "go-mod-cache" "go clean -modcache"
+      TOTAL_KB=$((TOTAL_KB + kb))
+    else
+      skip "go-mod-cache" "go clean -modcache failed"
+    fi
+  else
+    report "$VERB" "$before" "go-mod-cache" "go clean -modcache"
+    TOTAL_KB=$((TOTAL_KB + before))
   fi
 }
 
@@ -207,7 +246,7 @@ clean_app_cache() { # <folder name in ~/Library/Caches>
 }
 
 clean_one() { # <target id>
-  local id="$1" line tid tier type paths busy desc rel fn
+  local id="$1" line tid tier type paths busy desc abs fn expanded detail
   case "$id" in
     cache:*)
       clean_app_cache "${id#cache:}"
@@ -229,7 +268,7 @@ EOF
     return 0
   fi
   if [ "$FORCE" -eq 0 ] && mc_busy "$busy"; then
-    skip "$id" "${busy#f:} is running; quit it first (or pass --force)"
+    skip "$id" "$(mc_busy_name "$busy") is running; quit it first (or pass --force)"
     return 0
   fi
   if [ "$type" = "cmd" ]; then
@@ -237,10 +276,28 @@ EOF
     "mc_clean_$fn"
     return 0
   fi
-  IFS=';' read -r -a plist <<<"$paths"
-  for rel in "${plist[@]}"; do
-    clean_dir "$id" "$(mc_abs "$rel")"
-  done
+  expanded="$(mc_expand_paths "$paths")"
+  AGG=0
+  AGG_KB=0
+  AGG_N=0
+  AGG_KEPT=0
+  if [ "$(printf '%s\n' "$expanded" | wc -l)" -gt 3 ]; then
+    AGG=1
+  fi
+  while IFS= read -r abs; do
+    [ -n "$abs" ] || continue
+    clean_dir "$id" "$abs"
+  done <<EOF
+$expanded
+EOF
+  if [ "$AGG" -eq 1 ] && [ "$AGG_N" -gt 0 ]; then
+    detail="$AGG_N cache folders"
+    if [ "$AGG_KEPT" -gt 0 ]; then
+      detail="$detail (some items are in use or protected and were kept)"
+    fi
+    report "$VERB" "$AGG_KB" "$id" "$detail"
+  fi
+  AGG=0
 }
 
 free_kb() {
