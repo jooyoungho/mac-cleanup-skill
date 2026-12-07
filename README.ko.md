@@ -82,7 +82,7 @@ cd skills/mac-cleanup/scripts
 
 ```bash
 tests/run.sh                                   # 임시 홈 디렉터리에서 안전성 테스트
-shellcheck -x skills/mac-cleanup/scripts/*.sh tests/run.sh
+shellcheck -x --severity=warning skills/mac-cleanup/scripts/*.sh tests/run.sh
 ```
 
 정리 대상을 추가하려면 `skills/mac-cleanup/scripts/lib.sh`의 표에 한 줄을 넣고, `references/targets.md`에 설명을 쓰고, 테스트를 추가합니다. 해당 도구가 사용자 개입 없이 다시 만들어 주는 것만 safe 등급에 넣습니다.

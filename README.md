@@ -98,7 +98,7 @@ Nothing was deleted. Preview a cleanup with: clean.sh <target>...
 
 ```bash
 tests/run.sh                                   # safety tests, in a temporary fake home
-shellcheck -x skills/mac-cleanup/scripts/*.sh tests/run.sh
+shellcheck -x --severity=warning skills/mac-cleanup/scripts/*.sh tests/run.sh
 ```
 
 To add a cleanup target, add one line to the table in `skills/mac-cleanup/scripts/lib.sh`, describe it in `references/targets.md`, and add a test. A target belongs in the safe tier only if the tool that owns it rebuilds it without user action.

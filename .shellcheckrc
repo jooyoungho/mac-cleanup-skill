@@ -1,0 +1,3 @@
+# Resolve `. "$SCRIPT_DIR/lib.sh"` relative to the script being checked.
+source-path=SCRIPTDIR
+external-sources=true

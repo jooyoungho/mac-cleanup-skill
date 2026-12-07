@@ -1,6 +1,7 @@
 #!/bin/bash
 # mac-cleanup shared library: preflight checks, path guards and the target allowlist.
 # Written for the bash 3.2 that ships with macOS. Source this file; do not execute it.
+# shellcheck disable=SC2034  # variables set here are read by the scripts that source this file
 
 mc_die() {
   printf 'error: %s\n' "$*" >&2
@@ -47,6 +48,7 @@ mc_du_kb() {
 
 # mc_tilde <abs path> -> same path with the home directory shown as ~
 mc_tilde() {
+  # shellcheck disable=SC2088  # a literal ~ is printed on purpose, for display
   case "$1" in
     "$HOME_REAL"/*) printf '~/%s' "${1#"$HOME_REAL"/}" ;;
     *) printf '%s' "$1" ;;

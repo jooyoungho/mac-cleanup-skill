@@ -174,6 +174,7 @@ check "trash never overwrites an item already in the Trash" test -f "$HOME/.Tras
 check_not "second item with the same name is still moved" test -e "$HOME/code/live-app/node_modules"
 
 check_not "trash refuses ~/Documents" "$S/trash.sh" --apply "$HOME/Documents"
+# shellcheck disable=SC2088  # literal ~ in a test description
 check "~/Documents is intact" test -f "$HOME/Documents/keep.txt"
 check_not "trash refuses ~/Library contents" "$S/trash.sh" --apply "$HOME/Library/Caches"
 check_not "trash refuses hidden home folders" "$S/trash.sh" --apply "$HOME/.npm"

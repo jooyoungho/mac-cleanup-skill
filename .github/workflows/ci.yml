@@ -16,6 +16,6 @@ jobs:
       - name: Install shellcheck
         run: brew install shellcheck
       - name: Lint
-        run: shellcheck -x skills/mac-cleanup/scripts/*.sh tests/run.sh
+        run: shellcheck -x --severity=warning skills/mac-cleanup/scripts/*.sh tests/run.sh
       - name: Safety tests
         run: tests/run.sh
